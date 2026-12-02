@@ -1,0 +1,14 @@
+node_modules
+.next
+.env
+.env.local
+storage/uploads/*
+!storage/uploads/.gitkeep
+test-results
+playwright-report
+*.tsbuildinfo
+next-env.d.ts
+
+# Raw Blender renders (reproducible with scripts/render; WebP exports live in scripts/seed-assets)
+scripts/render/out/
+storage/e2e-uploads/
