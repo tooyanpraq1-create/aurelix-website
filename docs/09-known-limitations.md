@@ -58,21 +58,41 @@ menu items or placeholders for these.
 
 ## Operations and scale
 
-- **One application instance per database.** Published pages are cached in the instance's memory and in
-  `.next/server/route-cache`, and the CMS refreshes that cache on every change. Several instances behind a load
+- **One application instance per database (self-hosted).** Published pages are cached in the instance's memory and
+  in `.next/server/route-cache`, and the CMS refreshes that cache on every change. Several instances behind a load
   balancer would not refresh each other's caches; that would need a shared Next.js cache handler (for example
-  Redis), which is not included.
+  Redis), which is not included. On Vercel the platform's shared page cache is used and a change in the CMS
+  refreshes it everywhere.
 - **Changes made to the database outside the CMS** (restoring a backup, SQL edits, `db:reset`, `db:seed`) are not
   seen by the cache. `db:reset` and `db:seed` clear it automatically; after a restore or a manual SQL change run
   `npm run cache:clear` and restart the application.
-- **Uploaded files are stored on the server's disk** (`UPLOAD_DIR`), not in object storage or a CDN. They must be
-  backed up together with the database. Files are read into memory when served (largest file 20 MB) and the media
-  route does not support partial (range) requests; video is not supported.
+- **Uploaded files are stored on the server's disk** (`UPLOAD_DIR`) or, on Vercel, in the database
+  (`MEDIA_STORAGE=database`), not in object storage. They must be backed up together with the database. Files are
+  read into memory when served (largest file 20 MB) and the media route does not support partial (range)
+  requests; video is not supported. Switching `MEDIA_STORAGE` does not move files that are already stored.
+- **Deleted files may stay in a CDN cache.** File addresses are cached for a long time (they change whenever a file
+  is replaced). Behind a CDN such as Vercel's, a deleted file can remain downloadable at its old, unguessable
+  address until the cache expires.
 - **Image optimisation runs in the application process.** The first request for a new image size is slower; the
   results are cached in `.next/cache/images`.
 - `npm audit` reports 4 moderate advisories in `drizzle-kit`'s bundled `esbuild` (development tool only; the
   affected development server is never started). Runtime dependencies have no known vulnerabilities as of
   2 December 2026.
+
+## Free hosting on Vercel and Supabase
+
+These apply only to the setup in [10 — Free hosting on Vercel and Supabase](10-deploy-vercel-supabase.md):
+
+- **Uploads are limited to 4 MB per file**, because Vercel accepts at most 4.5 MB per request. Larger photos have to
+  be made smaller before uploading.
+- **Supabase pauses Free projects after about a week with little database activity.** A daily cron job keeps the
+  database active; if the project is paused anyway, it is resumed in the Supabase dashboard (the data is kept).
+- **500 MB database on Supabase Free**, shared by content and uploaded files (the demonstration uses about 12 MB).
+- **Vercel Hobby is for personal, non-commercial use.** A company website in commercial use needs a paid plan or a
+  server of its own.
+- **No backup download on Supabase Free.** Export important content regularly (for example with `pg_dump`).
+- **Preview deployments share the production database.** They never change its structure, but anything done in the
+  CMS of a preview deployment changes the live content.
 
 ## Testing
 

@@ -8,6 +8,7 @@ import { can } from '@/lib/auth/permissions'
 import { db } from '@/lib/db'
 import { inquiries } from '@/lib/db/schema'
 import { getSettings } from '@/lib/data/public'
+import { uploadLimits } from '@/lib/runtime-env'
 import { siteUrl } from '@/lib/seo'
 
 /** Every admin page below this layout requires a valid session (checked against the database). */
@@ -64,7 +65,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       />
       <div className="lg:pl-64">
         <main id="admin-main" tabIndex={-1} className="mx-auto max-w-[1400px] px-4 pb-24 pt-8 break-words outline-none sm:px-6 lg:px-10 lg:pt-10">
-          <AdminSiteProvider value={{ companyEn: settings.companyNameEn, companyTh: settings.companyNameTh, siteUrl: siteUrl() }}>{children}</AdminSiteProvider>
+          <AdminSiteProvider value={{ companyEn: settings.companyNameEn, companyTh: settings.companyNameTh, siteUrl: siteUrl(), uploadLimits: uploadLimits() }}>{children}</AdminSiteProvider>
         </main>
       </div>
     </div>

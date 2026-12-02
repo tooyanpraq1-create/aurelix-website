@@ -2,10 +2,13 @@
 
 import Image from 'next/image'
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from 'react'
-import { listMediaAction, uploadMediaAction } from '@/lib/actions/admin/media'
+import { listMediaAction } from '@/lib/actions/admin/media'
 import { CloseIcon, FileIcon, ImageIcon, MoveDownIcon, MoveUpIcon, PlusIcon, SearchIcon, TrashIcon } from '@/components/icons'
+import { formatLimit } from '@/lib/runtime-env'
 import { cx, formatBytes } from '@/lib/utils'
 import { move, useMediaIndex, type MediaInfo } from './editor-kit'
+import { useAdminSite } from './site-context'
+import { uploadFiles } from './upload-files'
 
 /* ───────────── dialog ───────────── */
 
@@ -28,6 +31,7 @@ export function MediaPickerDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const index = useMediaIndex()
+  const { uploadLimits } = useAdminSite()
   const headingId = useId()
   const [q, setQ] = useState('')
   const [items, setItems] = useState<MediaInfo[]>([])
@@ -87,14 +91,12 @@ export function MediaPickerDialog({
 
   const upload = (files: FileList | null) => {
     if (!files || files.length === 0) return
-    const fd = new FormData()
-    fd.set('kind', kind)
-    for (const f of Array.from(files)) fd.append('files', f)
+    const list = Array.from(files)
     startUpload(async () => {
-      const r = await uploadMediaAction(fd).catch(() => null)
+      const r = await uploadFiles(list, kind, uploadLimits)
       if (fileRef.current) fileRef.current.value = ''
-      if (!r || !r.ok) {
-        setError(r?.message ?? 'Upload failed. Check your connection and try again.')
+      if (!r.ok) {
+        setError(r.message)
         return
       }
       setError(null)
@@ -160,7 +162,9 @@ export function MediaPickerDialog({
             {error ? <p className="adm-error">{error}</p> : null}
             {notice ? <p className="text-sm text-signal-green">{notice}</p> : null}
             <p className="adm-help">
-              {kind === 'image' ? 'JPEG, PNG, WebP or AVIF up to 10 MB. Images are converted to WebP and metadata (EXIF/GPS) is removed.' : 'PDF, Word (.docx) or Excel (.xlsx) up to 20 MB. Macro-enabled files are refused.'}
+              {kind === 'image'
+                ? `JPEG, PNG, WebP or AVIF up to ${formatLimit(uploadLimits.imageBytes)}. Images are converted to WebP and metadata (EXIF/GPS) is removed.`
+                : `PDF, Word (.docx) or Excel (.xlsx) up to ${formatLimit(uploadLimits.documentBytes)}. Macro-enabled files are refused.`}
             </p>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

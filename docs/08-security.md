@@ -77,10 +77,13 @@ nothing changes.
 - Accepted types are identified by **content, not by file name**: images must decode with sharp (JPEG, PNG, WebP,
   AVIF); documents must be PDF (`%PDF-` signature) or DOCX/XLSX (Office Open XML packages). Macro-enabled Office
   files are refused. A text file renamed to `.png` is refused (TEST 08).
-- Limits: images 10 MB and 80 megapixels (decompression bombs), documents 20 MB.
+- Limits: images 10 MB and 80 megapixels (decompression bombs), documents 20 MB; 4 MB per file on Vercel
+  (`UPLOAD_LIMIT_MB`). The CMS sends one file per request and checks the size before sending; the server checks it
+  again. A converted image must also fit within the limit.
 - Images are auto-rotated, limited to 3200 px, re-encoded as WebP and stripped of metadata such as camera data
   and GPS location (TEST 08 checks that the served file has no EXIF data).
-- Files are stored under random 24-character names in `UPLOAD_DIR` (outside the web root). The media route serves
+- Files are stored under random 24-character names in `UPLOAD_DIR` (outside the web root), or with
+  `MEDIA_STORAGE=database` in the table `media_files` (the default on Vercel). The media route serves
   a file only if its name matches the strict pattern **and** exists in the `media` table, so path traversal and
   guessing other files are not possible (TEST 08). Responses carry `X-Content-Type-Options: nosniff` and a
   sandboxing `Content-Security-Policy`; documents are sent as downloads (`Content-Disposition: attachment`).
@@ -91,7 +94,8 @@ nothing changes.
 - Rate limits per visitor network address: 30 attempts and 5 accepted inquiries per 10 minutes, stored in
   PostgreSQL.
 - Visitor IP addresses are **never stored in clear text** — only as an HMAC-SHA256 with the secret
-  `IP_HASH_SECRET`, which is enough to apply the limits.
+  `IP_HASH_SECRET`, which is enough to apply the limits. Without that variable the key is derived from
+  `DATABASE_URL`, whose password is not stored in the database, so a copy of the data alone cannot reverse it.
 - The consent checkbox is required and the privacy notice is linked from the form.
 
 ## HTTP security headers
@@ -105,7 +109,7 @@ Set for every response (checked by TEST 09 on public and admin pages):
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | camera, microphone, geolocation and interest-cohort disabled |
-| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` when `COOKIE_SECURE=true` |
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains` when `COOKIE_SECURE=true` (default on Vercel) |
 | `X-Powered-By` | not sent |
 
 Admin pages and previews additionally send `X-Robots-Tag: noindex, nofollow` and `Cache-Control: no-store`;
@@ -119,7 +123,19 @@ the Markdown rules above (see [Known limitations](09-known-limitations.md)).
 
 Sign-in throttling, form limits, sessions and the activity log need the visitor's address. `X-Forwarded-For` can be
 written by anyone, so the application trusts only as many entries as there are reverse proxies in front of it
-(`TRUSTED_PROXY_HOPS`, see [installation](03-installation.md)). Unit tests cover forged headers.
+(`TRUSTED_PROXY_HOPS`, see [installation](03-installation.md)). Unit tests cover forged headers. Vercel replaces
+the header with the visitor's address, so the default works there.
+
+## Database connection and Supabase
+
+- Connections to any database host other than `localhost` are always encrypted (TLS). The server certificate is
+  checked when `DATABASE_SSL_CA` is set or `sslmode=verify-full` is used; otherwise the connection is encrypted
+  but the certificate is not verified (libpq's `sslmode=require`), which protects against eavesdropping but not
+  against an attacker who can redirect the connection. See [10](10-deploy-vercel-supabase.md#security).
+- On Supabase, `db:migrate` and `db:deploy` close every table to the public Data API: grants to the `anon` and
+  `authenticated` roles are revoked (also for future tables) and row level security is enabled. The application
+  connects as the table owner and does not use the Data API.
+- Preview deployments on Vercel never run migrations or load content into the shared database.
 
 ## Audit trail
 
@@ -163,8 +179,10 @@ dependencies updated (`npm outdated`, `npm audit`) as part of regular maintenanc
 
 ## Before going live
 
-1. Serve the site only over HTTPS behind a reverse proxy; set `COOKIE_SECURE=true` and `TRUSTED_PROXY_HOPS`.
-2. Generate a long random `IP_HASH_SECRET` and keep `.env` readable only by the service user.
+1. Serve the site only over HTTPS behind a reverse proxy; set `COOKIE_SECURE=true` and `TRUSTED_PROXY_HOPS`
+   (both automatic on Vercel).
+2. Generate a long random `IP_HASH_SECRET` and keep `.env` readable only by the service user. On Vercel, keep
+   secrets in the project's environment variables and remove `INITIAL_ADMIN_PASSWORD` after the first sign-in.
 3. Create named accounts for each person; do not share the administrator account.
 4. Back up the database and the upload folder, and test a restore.
 5. Keep the operating system, Node.js, PostgreSQL and npm packages updated.

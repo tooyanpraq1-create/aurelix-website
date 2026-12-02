@@ -1,16 +1,18 @@
 import 'server-only'
+import { attachDatabasePool } from '@vercel/functions'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
+import { onVercel } from '@/lib/runtime-env'
+import { poolConfig } from './connection'
 import * as schema from './schema'
 
 const globalForDb = globalThis as unknown as { __aurelixPool?: Pool }
 
 function createPool() {
-  const connectionString = process.env.DATABASE_URL
-  if (!connectionString) {
-    throw new Error('DATABASE_URL is not set. Copy .env.example to .env and configure the database connection.')
-  }
-  return new Pool({ connectionString, max: 10 })
+  const pool = new Pool(poolConfig())
+  // On Vercel, close idle connections before a function instance is suspended, so none are left half-open.
+  if (onVercel()) attachDatabasePool(pool)
+  return pool
 }
 
 // Reuse one pool across hot reloads in development.

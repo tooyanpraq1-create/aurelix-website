@@ -6,7 +6,15 @@ three review passes and the documentation in `docs/`. The final results are in t
 [testing report](06-testing-report.md); open points for a real launch are in
 [Known limitations](09-known-limitations.md) (items marked *before going live*).
 
-The source is in the private GitHub repository
+**Free hosting (ready to deploy).** The code is prepared and tested for Vercel (Hobby) + Supabase (Free): uploaded
+files can be kept in the database, uploads go one file per request (4 MB on Vercel), and every production
+deployment migrates the database, loads the demonstration content once and creates the first administrator. Guide:
+[10 — Free hosting on Vercel and Supabase](10-deploy-vercel-supabase.md); test results in the
+[testing report](06-testing-report.md#free-hosting-on-vercel-and-supabase). The Supabase project `aurelix-website`
+(Singapore, Free plan) exists; the owner creates the Vercel project (sign-in with GitHub) and sets three environment
+variables. A real deployment has not been made yet.
+
+The source is in the GitHub repository
 [tooyanpraq1-create/aurelix-website](https://github.com/tooyanpraq1-create/aurelix-website), branch `main`.
 Snapshots of it are also kept in the project files at `/mnt/project-files/aurelix/snapshots/`. A copy of the
 documentation is in `/mnt/project-files/aurelix/docs/`, and screenshots of the finished website and CMS

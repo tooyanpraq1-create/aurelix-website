@@ -11,8 +11,10 @@ in `test-results/screens/`).
 | --- | --- | --- |
 | Type check | `npm run typecheck` (TypeScript 5.9, strict) | 0 errors |
 | Lint | `npm run lint` (ESLint with the Next.js rules) | 0 problems |
-| Unit tests | `npm test` (Vitest 5.1) | **41 of 41 passed** |
-| End-to-end tests, including the mandatory TEST 01–10 | `npm run test:e2e` (Playwright 1.63, Chromium 158) against the production build | **21 of 21 passed in 4.9 min** |
+| Unit tests | `npm test` (Vitest 5.1) | **64 of 64 passed** |
+| End-to-end tests, including the mandatory TEST 01–10 | `npm run test:e2e` (Playwright 1.63, Chromium 158) against the production build, uploaded files kept in the database with the 4 MB limit used on Vercel | **21 of 21 passed in 5.1 min** |
+| Media tests with files on disk (self-hosted default) | `npm run test:e2e -- 08- 11-` | **3 of 3 passed** |
+| Deployment script for Vercel + Supabase | `npm run db:deploy` against an empty database set up like Supabase | migrations, Data API lock-down, demonstration content and first administrator; a second run changes nothing (see [below](#free-hosting-on-vercel-and-supabase)) |
 | Accessibility | axe-core 4.14 with all WCAG 2.0, 2.1 and 2.2 level A and AA rules | **0 violations on 104 pages and page states** |
 | Responsive layout | 4 screen sizes × 15 public pages and 13 admin screens | no sideways scrolling, no text below 10.5 px; screenshots saved |
 | SEO | every URL in the sitemap, both languages | **76 URLs checked, 0 problems** |
@@ -28,6 +30,9 @@ in `test-results/screens/`).
   applies the migration, loads the demonstration content, creates one administrator and one editor with random
   one-time passwords, builds the application and runs the tests one after another. Each test creates its own
   records with unique names, so the tests do not depend on each other's data.
+- The final run kept uploaded files in the database with a 4 MB upload limit (`MEDIA_STORAGE=database
+  UPLOAD_LIMIT_MB=4`), as on Vercel. The media tests were repeated with the self-hosted default (files on disk,
+  images up to 10 MB and documents up to 20 MB).
 
 How to repeat the checks:
 
@@ -64,13 +69,15 @@ browser sessions, and check the result on the public website — not only in the
 | [Responsive](../tests/e2e/21-responsive.spec.ts) (2 tests) | 15 public pages (including Thai pages, search and 404) and 13 admin screens at 390 × 844, 768 × 1024, 1366 × 768 and 1920 × 1080: no horizontal scrolling and no visible text under 10.5 px; full-page screenshots after loading lazy images. | Passed |
 | [SEO and performance](../tests/e2e/22-seo-performance.spec.ts) (2 tests) | The crawl described in the [SEO report](07-seo-report.md), and load measurements of the main pages. | Passed |
 
-## Unit tests (41)
+## Unit tests (64)
 
 | Area | Tests | Covers |
 | --- | --- | --- |
 | Security ([`security.test.tsx`](../tests/unit/security.test.tsx)) | 8 | Redirect targets after sign-in (no open redirect), visitor address behind trusted proxies only, link allow-list for menus, buttons and sections, Markdown without raw HTML or unsafe links |
 | SEO ([`seo.test.ts`](../tests/unit/seo.test.ts)) | 10 | Title building and shortening, Thai character counting (combining marks), fallbacks between custom SEO fields, summary and English text, Thai completeness checks |
-| Storage ([`storage.test.ts`](../tests/unit/storage.test.ts)) | 6 | Images re-encoded as WebP with random names and limited to 3200 px; SVG, HTML, executables and macro-enabled Office files refused whatever their name; PDFs recognised by content; safe download names |
+| Storage ([`storage.test.ts`](../tests/unit/storage.test.ts)) | 9 | Images re-encoded as WebP with random names and limited to 3200 px; SVG, HTML, executables and macro-enabled Office files refused whatever their name; PDFs recognised by content; safe download names; reading stored files back; the configured upload limit in the message; files kept in the database with `MEDIA_STORAGE=database` |
+| Runtime settings ([`runtime-env.test.ts`](../tests/unit/runtime-env.test.ts)) | 12 | Defaults for a server of your own and for Vercel, explicit settings winning, invalid values refused; database TLS following libpq's `sslmode` (local without TLS, remote always encrypted, certificate checks with a CA or a verify mode), small pools on Vercel, clear messages for a missing or malformed URL |
+| Uploads ([`uploads.test.ts`](../tests/unit/uploads.test.ts)) | 8 | One file per request, files over the limit refused before sending, server wording for single and mixed results, stop when the session ends, lost connections reported per file, at most ten files; IP hashing with `IP_HASH_SECRET` or a key derived from the database URL |
 | Validation ([`validation.test.ts`](../tests/unit/validation.test.ts)) | 17 | Slugs, SKUs, draft versus publish requirements, inquiries, links, social links, passwords, section content |
 
 ## Accessibility
@@ -150,13 +157,13 @@ local production server (no network latency, so real visitors will see higher ti
 
 | Page | Largest Contentful Paint | Cumulative Layout Shift | JavaScript | Requests |
 | --- | --- | --- | --- | --- |
-| `/en` | 144 ms | 0 | 153 KB | 34 |
-| `/th` | 160 ms | 0.006 | 153 KB | 38 |
-| `/en/products` | 164 ms | 0 | 153 KB | 47 |
-| Product page | 116 ms | 0 | 153 KB | 39 |
-| `/en/manufacturing` | 116 ms | 0 | 153 KB | 33 |
-| `/en/news` | 88 ms | 0 | 153 KB | 40 |
-| `/en/contact` | 108 ms | 0 | 153 KB | 29 |
+| `/en` | 108 ms | 0 | 153 KB | 34 |
+| `/th` | 168 ms | 0.006 | 153 KB | 38 |
+| `/en/products` | 176 ms | 0 | 153 KB | 47 |
+| Product page | 152 ms | 0 | 153 KB | 39 |
+| `/en/manufacturing` | 80 ms | 0 | 153 KB | 33 |
+| `/en/news` | 116 ms | 0 | 153 KB | 40 |
+| `/en/contact` | 92 ms | 0 | 153 KB | 29 |
 
 Budgets enforced by the test: Largest Contentful Paint under 2.5 s, Cumulative Layout Shift under 0.1, JavaScript
 under 350 KB (compressed).
@@ -191,6 +198,22 @@ Three review passes were made after the tests were green, each with fixes and a 
 | Responsive test | Sideways scrolling and too-small text | See *Responsive layout and visual review* |
 | SEO test | Missing 404 title, canonical URLs of paginated lists, build-time address in `robots.txt` | See *SEO* |
 
+## Free hosting on Vercel and Supabase
+
+The changes for [free hosting](10-deploy-vercel-supabase.md) were tested in the development container. A real
+deployment could not be made from there, because the container cannot reach Supabase's database; the deployment
+script ran against an empty local PostgreSQL database that has Supabase's `anon` and `authenticated` roles and its
+default grants.
+
+| Check | Result |
+| --- | --- |
+| `npm run db:deploy` on the empty database | All migrations applied; all 23 tables have row level security and no grants to `anon` or `authenticated`, and no default grants are left; the demonstration content was loaded with its 38 files in the database (1.5 MB; the whole database 11.4 MB); the first administrator was created from `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` |
+| The same command a second time | Nothing changed: no second copy of the content, no second administrator |
+| `INITIAL_ADMIN_PASSWORD` shorter than 12 characters | The deployment stops (exit code 1) and names the rule; the password is not printed |
+| No administrator variables | A warning in the log; the deployment continues |
+| `VERCEL_ENV=preview` | The database is left unchanged |
+| All end-to-end tests with files in the database and a 4 MB limit | 21 of 21 passed |
+
 ## Not covered
 
 - **Other browsers**: tests ran in Chromium only. Firefox and Safari (especially Safari on iOS) should be checked
@@ -198,3 +221,5 @@ Three review passes were made after the tests were green, each with fixes and a 
 - **Screen readers** and users with disabilities were not part of the testing.
 - **Load and stress testing** and tests over a real network were not done.
 - **Email delivery** does not exist in the system (see [Known limitations](09-known-limitations.md)).
+- **A real deployment on Vercel and Supabase** (see above). Check the first deployment with the steps in
+  [10 — Free hosting](10-deploy-vercel-supabase.md#step-3--check-the-site).

@@ -8,6 +8,7 @@ import path from 'node:path'
 import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { closeDb, db } from '@/lib/db'
+import { mediaStorage } from '@/lib/runtime-env'
 import { uploadDir } from '@/lib/storage'
 import { clearRouteCache } from './lib/route-cache'
 
@@ -22,9 +23,11 @@ async function main() {
   await db.execute(sql`DROP SCHEMA public CASCADE`)
   await db.execute(sql`CREATE SCHEMA public`)
   await migrate(db, { migrationsFolder: 'drizzle' })
+  // With MEDIA_STORAGE=database the files were in the media_files table, which was dropped with the schema.
   const dir = uploadDir()
   let removed = 0
-  for (const name of await readdir(dir).catch(() => [] as string[])) {
+  const names = mediaStorage() === 'disk' ? await readdir(dir).catch(() => [] as string[]) : []
+  for (const name of names) {
     if (name === '.gitkeep') continue
     await rm(path.join(dir, name), { force: true })
     removed++

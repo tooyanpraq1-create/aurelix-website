@@ -1,7 +1,8 @@
 # 03 — Installation and configuration
 
 This guide sets up the website and CMS on a single Linux server. The same steps work on macOS and Windows
-for local development.
+for local development. To run it without a server of your own (Vercel + Supabase, free plans), follow
+[10 — Free hosting on Vercel and Supabase](10-deploy-vercel-supabase.md) instead.
 
 ## 1. Requirements
 
@@ -32,11 +33,15 @@ Copy `.env.example` to `.env` (or set the variables in your process manager). **
 
 | Variable | Required | Example | Purpose |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | yes | `postgres://aurelix:…@localhost:5432/aurelix` | PostgreSQL connection |
-| `SITE_URL` | yes | `https://www.example.com` | Public address without trailing slash. Used for canonical URLs, the sitemap, `robots.txt`, Open Graph and structured data. The SEO overview warns while it still points to `localhost`. |
-| `IP_HASH_SECRET` | yes | 64 random hex characters | Visitor IP addresses are stored only as keyed hashes (rate limiting). Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
-| `UPLOAD_DIR` | no | `storage/uploads` (default) or `/var/lib/aurelix/uploads` | Where uploaded media is stored. Must be writable and persistent; include it in backups. |
-| `COOKIE_SECURE` | production: yes | `true` | Adds the `Secure` flag to the session cookie, `Strict-Transport-Security` and `upgrade-insecure-requests`. Set `true` whenever the site is served over HTTPS. |
+| `DATABASE_URL` | yes | `postgres://aurelix:…@localhost:5432/aurelix` | PostgreSQL connection (`POSTGRES_URL` is accepted too). Connections to hosts other than `localhost` always use TLS; `sslmode` follows libpq: `require` encrypts without checking the certificate, `verify-full` also checks it (system CAs or `DATABASE_SSL_CA`), `disable` turns TLS off. |
+| `DATABASE_SSL_CA` | no | PEM text of the provider's CA certificate | Checks the database server's certificate (with `sslmode=verify-full` also the host name). |
+| `DATABASE_POOL_MAX` | no | `10` (default; `5` on Vercel) | Connections per application instance. |
+| `SITE_URL` | yes (Vercel: optional) | `https://www.example.com` | Public address without trailing slash. On Vercel the default is the project's production domain. Used for canonical URLs, the sitemap, `robots.txt`, Open Graph and structured data. The SEO overview warns while it still points to `localhost`. |
+| `IP_HASH_SECRET` | recommended | 64 random hex characters | Visitor IP addresses are stored only as keyed hashes (rate limiting). Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Without it a key derived from `DATABASE_URL` is used. |
+| `MEDIA_STORAGE` | no | `disk` (default) or `database` | Where uploaded files are kept: in `UPLOAD_DIR`, or in the database table `media_files` (default on Vercel, whose functions have no persistent disk). Switching does not move existing files. |
+| `UPLOAD_DIR` | no | `storage/uploads` (default) or `/var/lib/aurelix/uploads` | Where uploaded media is stored with `MEDIA_STORAGE=disk`. Must be writable and persistent; include it in backups. |
+| `UPLOAD_LIMIT_MB` | no | `10` | Largest upload per file. Default: images 10 MB, documents 20 MB (the maximum); 4 MB on Vercel, which accepts at most 4.5 MB per request. |
+| `COOKIE_SECURE` | production: yes | `true` | Adds the `Secure` flag to the session cookie, `Strict-Transport-Security` and `upgrade-insecure-requests`. Set `true` whenever the site is served over HTTPS. On Vercel it defaults to `true`. |
 | `TRUSTED_PROXY_HOPS` | production: yes | `1` | Number of reverse proxies that append to `X-Forwarded-For`. `1` = one proxy (nginx/Caddy), `2` = CDN + proxy. The address that many places from the right is used for sign-in throttling, form rate limits and the activity log. Without a proxy, visitors could forge the header. |
 
 Changing `SITE_URL` needs a restart. All other content and company details (name, address, phone, email,
@@ -59,6 +64,12 @@ separate channel; users then change it under *My account*.
 
 Forgotten password: an administrator sets a new one under *Users*, or, if no administrator can sign in,
 `npm run admin:create -- --email it@example.com --reset-password` on the server.
+
+For automated deployments, `npm run db:deploy` does all of this in one idempotent step: it applies migrations,
+loads the demonstration content only into an empty database (`db:seed -- --if-empty`) and creates the first
+administrator from `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` (optional `INITIAL_ADMIN_NAME`) only while
+there is no user. Vercel runs it before every production build (`npm run vercel-build`, see
+[10](10-deploy-vercel-supabase.md)).
 
 ## 5. Build and run
 

@@ -1,23 +1,24 @@
 'use client'
 
 import { useId, useRef, useState } from 'react'
-import { uploadMediaAction } from '@/lib/actions/admin/media'
 import { PlusIcon } from '@/components/icons'
+import { formatLimit } from '@/lib/runtime-env'
 import { cx } from '@/lib/utils'
 import { ActionMessage, useActionRunner } from '../editor-kit'
+import { useAdminSite } from '../site-context'
+import { MAX_FILES_PER_UPLOAD, uploadFiles } from '../upload-files'
 
 /** Upload area for the media library: click to choose or drop files. Validation happens on the server. */
 export function MediaUpload() {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  const { uploadLimits } = useAdminSite()
   const { pending, result, run } = useActionRunner()
   const send = (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return
-    const fd = new FormData()
-    fd.set('kind', 'auto')
-    for (const f of Array.from(files)) fd.append('files', f)
-    run(() => uploadMediaAction(fd), {
+    const list = Array.from(files)
+    run(() => uploadFiles(list, 'auto', uploadLimits), {
       onSuccess: () => {
         if (input.current) input.current.value = ''
       },
@@ -44,7 +45,7 @@ export function MediaUpload() {
           {pending ? 'Uploading…' : 'Upload files'}
         </label>
         <p className="text-sm text-titanium-600">
-          or drop files here. Images: JPEG, PNG, WebP, AVIF up to 10 MB (converted to WebP, metadata removed). Documents: PDF, DOCX, XLSX up to 20 MB. Up to 10 files at a time.
+          or drop files here. Images: JPEG, PNG, WebP, AVIF up to {formatLimit(uploadLimits.imageBytes)} (converted to WebP, metadata removed). Documents: PDF, DOCX, XLSX up to {formatLimit(uploadLimits.documentBytes)}. Up to {MAX_FILES_PER_UPLOAD} files at a time.
         </p>
       </div>
       <div aria-live="polite">

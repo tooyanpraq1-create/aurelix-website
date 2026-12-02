@@ -1,6 +1,12 @@
 import type { NextConfig } from 'next'
+import { cookieSecure, uploadLimits } from './lib/runtime-env'
 
 const isProd = process.env.NODE_ENV === 'production'
+/** HTTPS-only settings: COOKIE_SECURE=true, or running on Vercel (see lib/runtime-env.ts). */
+const httpsOnly = cookieSecure()
+/** Request size allowed for uploads: the largest accepted file plus room for the form encoding. */
+const limits = uploadLimits()
+const uploadBodyLimit = `${Math.ceil(Math.max(limits.imageBytes, limits.documentBytes) / (1024 * 1024)) + 2}mb` as const
 
 /**
  * Content-Security-Policy.
@@ -20,7 +26,7 @@ const csp = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  ...(isProd && process.env.COOKIE_SECURE === 'true' ? ['upgrade-insecure-requests'] : []),
+  ...(isProd && httpsOnly ? ['upgrade-insecure-requests'] : []),
 ].join('; ')
 
 const securityHeaders = [
@@ -29,9 +35,7 @@ const securityHeaders = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()' },
-  ...(process.env.COOKIE_SECURE === 'true'
-    ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]
-    : []),
+  ...(httpsOnly ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }] : []),
 ]
 
 const nextConfig: NextConfig = {
@@ -51,11 +55,12 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: {
-      // Uploads go through Server Actions (images ≤ 10 MB, documents ≤ 20 MB, validated again on the server).
-      bodySizeLimit: '22mb',
+      // Uploads go through Server Actions, one file per request (images ≤ 10 MB, documents ≤ 20 MB, or the
+      // lower limit from lib/runtime-env.ts, e.g. 4 MB on Vercel). Validated again on the server.
+      bodySizeLimit: uploadBodyLimit,
     },
     // proxy.ts buffers request bodies for matched routes (default 10 MB); allow document uploads through.
-    proxyClientMaxBodySize: '22mb',
+    proxyClientMaxBodySize: uploadBodyLimit,
   },
   async headers() {
     return [

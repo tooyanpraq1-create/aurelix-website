@@ -1,10 +1,12 @@
 import type { Metadata } from 'next'
 import { LOCALES, LOCALE_LABELS, type Locale } from '@/lib/i18n/config'
 import type { MediaRef } from '@/lib/data/media'
+import { siteUrlFromEnv } from '@/lib/runtime-env'
 import { truncate } from '@/lib/utils'
 
+/** Public address without a trailing slash (SITE_URL; on Vercel the production domain when it is not set). */
 export function siteUrl() {
-  return (process.env.SITE_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  return siteUrlFromEnv()
 }
 
 export function absoluteUrl(path: string) {

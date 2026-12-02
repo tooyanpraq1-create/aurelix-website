@@ -1,11 +1,10 @@
 import 'server-only'
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, unlink, writeFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import sharp, { type Metadata as SharpMetadata } from 'sharp'
+import sharp, { type Metadata as SharpMetadata, type OutputInfo } from 'sharp'
+import { formatLimit, mediaStorage, uploadLimits } from '@/lib/runtime-env'
 
-export const IMAGE_MAX_BYTES = 10 * 1024 * 1024
-export const DOCUMENT_MAX_BYTES = 20 * 1024 * 1024
 export const IMAGE_MAX_DIMENSION = 3200
 export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
 export const ACCEPTED_DOCUMENT_TYPES = {
@@ -14,6 +13,8 @@ export const ACCEPTED_DOCUMENT_TYPES = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
 } as const
 export const STORAGE_KEY_PATTERN = /^[a-z0-9]{24}\.(webp|pdf|docx|xlsx)$/
+/** WebP qualities tried in turn until a converted image fits within the upload limit. */
+const WEBP_QUALITIES = [88, 75, 60]
 
 export class UploadError extends Error {}
 
@@ -32,9 +33,29 @@ function newKey(ext: string) {
   return `${key}.${ext}`
 }
 
-function resolveKey(key: string) {
+function assertKey(key: string) {
   if (!STORAGE_KEY_PATTERN.test(key)) throw new UploadError('Invalid storage key')
+}
+
+function resolveKey(key: string) {
+  assertKey(key)
   return path.join(uploadDir(), key)
+}
+
+/*
+ * Storage drivers (MEDIA_STORAGE): "disk" keeps files in UPLOAD_DIR, "database" in the media_files table
+ * (the default on Vercel, where functions have no persistent disk). Keys are the same in both.
+ */
+const databaseDriver = () => import('./storage-db')
+
+async function writeStoredFile(key: string, data: Buffer) {
+  assertKey(key)
+  if (mediaStorage() === 'database') {
+    await (await databaseDriver()).writeDbFile(key, data)
+    return
+  }
+  await mkdir(uploadDir(), { recursive: true })
+  await writeFile(resolveKey(key), data, { flag: 'wx' })
 }
 
 export type StoredFile = {
@@ -51,8 +72,9 @@ export type StoredFile = {
  * SVG and every other format is rejected.
  */
 export async function storeImage(buffer: Buffer): Promise<StoredFile> {
+  const { imageBytes } = uploadLimits()
   if (buffer.byteLength === 0) throw new UploadError('The file is empty.')
-  if (buffer.byteLength > IMAGE_MAX_BYTES) throw new UploadError('Images must be 10 MB or smaller.')
+  if (buffer.byteLength > imageBytes) throw new UploadError(`Images must be ${formatLimit(imageBytes)} or smaller.`)
   let meta: SharpMetadata
   try {
     meta = await sharp(buffer, { limitInputPixels: 80_000_000 }).metadata()
@@ -62,14 +84,21 @@ export async function storeImage(buffer: Buffer): Promise<StoredFile> {
   if (!meta.format || !['jpeg', 'png', 'webp', 'avif', 'heif'].includes(meta.format)) {
     throw new UploadError('Only JPEG, PNG, WebP or AVIF images are allowed.')
   }
-  const output = await sharp(buffer, { limitInputPixels: 80_000_000 })
-    .rotate()
-    .resize({ width: IMAGE_MAX_DIMENSION, height: IMAGE_MAX_DIMENSION, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 88, alphaQuality: 100, effort: 4 })
-    .toBuffer({ resolveWithObject: true })
+  // Very detailed images can grow when converted; the stored file must also stay within the limit.
+  let output: { data: Buffer; info: OutputInfo } | undefined
+  for (const quality of WEBP_QUALITIES) {
+    output = await sharp(buffer, { limitInputPixels: 80_000_000 })
+      .rotate()
+      .resize({ width: IMAGE_MAX_DIMENSION, height: IMAGE_MAX_DIMENSION, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality, alphaQuality: 100, effort: 4 })
+      .toBuffer({ resolveWithObject: true })
+    if (output.info.size <= imageBytes) break
+  }
+  if (!output || output.info.size > imageBytes) {
+    throw new UploadError(`This image is too detailed to store within ${formatLimit(imageBytes)}. Use a smaller image.`)
+  }
   const storageKey = newKey('webp')
-  await mkdir(uploadDir(), { recursive: true })
-  await writeFile(resolveKey(storageKey), output.data, { flag: 'wx' })
+  await writeStoredFile(storageKey, output.data)
   return {
     storageKey,
     mimeType: 'image/webp',
@@ -93,23 +122,43 @@ function detectDocument(buffer: Buffer): keyof typeof ACCEPTED_DOCUMENT_TYPES | 
 
 /** Documents: only PDF, DOCX and XLSX, identified by their content (magic bytes), never by extension. */
 export async function storeDocument(buffer: Buffer): Promise<StoredFile> {
+  const { documentBytes } = uploadLimits()
   if (buffer.byteLength === 0) throw new UploadError('The file is empty.')
-  if (buffer.byteLength > DOCUMENT_MAX_BYTES) throw new UploadError('Documents must be 20 MB or smaller.')
+  if (buffer.byteLength > documentBytes) throw new UploadError(`Documents must be ${formatLimit(documentBytes)} or smaller.`)
   const mimeType = detectDocument(buffer)
   if (!mimeType) throw new UploadError('Only PDF, Word (.docx) or Excel (.xlsx) documents without macros are allowed.')
   const storageKey = newKey(ACCEPTED_DOCUMENT_TYPES[mimeType])
-  await mkdir(uploadDir(), { recursive: true })
-  await writeFile(resolveKey(storageKey), buffer, { flag: 'wx' })
+  await writeStoredFile(storageKey, buffer)
   return { storageKey, mimeType, sizeBytes: buffer.byteLength, width: null, height: null }
 }
 
-export async function readStoredFile(key: string) {
-  const file = resolveKey(key)
-  const info = await stat(file)
-  return { data: await readFile(file), size: info.size }
+/** The stored contents, or null when no file exists under this key. */
+export async function readStoredFile(key: string): Promise<{ data: Buffer; size: number } | null> {
+  assertKey(key)
+  let data: Buffer | null
+  if (mediaStorage() === 'database') {
+    data = await (await databaseDriver()).readDbFile(key)
+  } else {
+    try {
+      data = await readFile(resolveKey(key))
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw err
+    }
+  }
+  return data ? { data, size: data.byteLength } : null
 }
 
+/** Best effort: used when content is deleted or replaced, and to undo a store whose database record failed. */
 export async function deleteStoredFile(key: string) {
+  if (mediaStorage() === 'database') {
+    try {
+      await (await databaseDriver()).deleteDbFile(key)
+    } catch (err) {
+      console.error('[storage] could not delete stored file', key, err)
+    }
+    return
+  }
   try {
     await unlink(resolveKey(key))
   } catch {
