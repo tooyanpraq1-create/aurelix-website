@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, eq, gt, lt, or } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { sessions, users } from '@/lib/db/schema'
+import { cookieSecure } from '@/lib/runtime-env'
 import { clientIpFrom } from './client-ip'
 import { SESSION_COOKIE } from './constants'
 
@@ -42,7 +43,7 @@ export async function createSession(userId: number) {
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.COOKIE_SECURE === 'true',
+    secure: cookieSecure(),
     path: '/',
     expires: expiresAt,
   })

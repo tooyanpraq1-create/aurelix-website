@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   primaryKey,
   check,
+  customType,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
@@ -140,6 +141,21 @@ export const media = pgTable(
     check('media_size_positive', sql`${t.sizeBytes} > 0`),
   ],
 )
+
+/** Binary data. node-postgres reads and writes bytea columns as Buffers. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+})
+
+/**
+ * File contents when MEDIA_STORAGE=database (the default on Vercel, whose functions have no persistent disk).
+ * One row per storage key of the media table; with disk storage the files live in UPLOAD_DIR instead.
+ */
+export const mediaFiles = pgTable('media_files', {
+  storageKey: text('storage_key').primaryKey(),
+  data: bytea('data').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
 
 /* ───────────────────────── Site settings ───────────────────────── */
 

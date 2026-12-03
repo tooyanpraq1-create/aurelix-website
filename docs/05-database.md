@@ -2,7 +2,8 @@
 
 PostgreSQL is the single source of truth for the website and the CMS: the public pages read the same tables the
 CMS writes. The schema is defined in TypeScript in [`lib/db/schema.ts`](../lib/db/schema.ts) (Drizzle ORM) and
-applied as plain SQL migrations from [`drizzle/`](../drizzle) (`0000_init.sql` creates all 22 tables).
+applied as plain SQL migrations from [`drizzle/`](../drizzle) (`0000_init.sql` creates 22 tables,
+`0001_media_files.sql` adds `media_files`).
 
 ## Tables
 
@@ -15,6 +16,7 @@ applied as plain SQL migrations from [`drizzle/`](../drizzle) (`0000_init.sql` c
 | | `activity_log` | Who did what and when (content changes, publishing, sign-ins). The user reference becomes empty if a user is deleted, the entry stays |
 | Settings | `site_settings` | One row (enforced by `check (id = 1)`): company names, contact details, social links, default language, demonstration notice, logo/default share/footer images |
 | Media | `media` | Uploaded files: kind `image`/`document`, unique storage key, original and download names, MIME type, size (> 0), image dimensions, alternative text EN/TH |
+| | `media_files` | File contents by storage key when `MEDIA_STORAGE=database` (the default on Vercel); empty with disk storage |
 | Pages | `pages` | CMS pages by fixed key (`home`, `about`, …) and unique path; title/description and SEO fields EN/TH; status; `published_snapshot` (the live version as JSON) and `has_unpublished_changes` |
 | | `page_sections` | The working copy of a page's sections: type, order, visible flag and content (JSON, validated per section type on save) |
 | Catalogue | `product_categories` | Name/description EN/TH, unique slug, image, order, status, SEO |
@@ -57,7 +59,11 @@ messages. Indexes support the public queries (status + order/date) and the admin
 
 ## Migrations
 
-- Apply: `npm run db:migrate` (idempotent; records applied migrations in the `drizzle` schema).
+- Apply: `npm run db:migrate` (idempotent; records applied migrations in the `drizzle` schema). On Supabase it also
+  closes all tables to the public Data API (revokes the `anon`/`authenticated` grants and enables row level
+  security), see [Security](08-security.md#database-connection-and-supabase).
+- Deployments: `npm run db:deploy` migrates, loads the demonstration content into an empty database and creates the
+  first administrator from `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` if there is no user (used by Vercel).
 - Change the schema: edit `lib/db/schema.ts`, run `npm run db:generate`, review the generated SQL in `drizzle/`,
   commit it, and apply it with `db:migrate` on each environment.
 - Reset (development only): `npm run db:reset -- --yes` drops all tables and uploaded files, re-applies the
@@ -69,5 +75,6 @@ messages. Indexes support the public queries (status + order/date) and the admin
 
 `npm run db:seed` loads the demonstration content (scripts in `scripts/seed-content/`): 33 images, site settings,
 4 product categories, 12 products (one draft), 3 news categories, 7 articles, 4 projects, 11 pages and the menus.
-It refuses to run on a database that already has content. All of it is fictional and marked as demonstration
-content on the website.
+It refuses to run on a database that already has content (`--force` replaces content and media, `--if-empty` does
+nothing when content exists). If loading fails half-way, the part already loaded is removed again. All of it is
+fictional and marked as demonstration content on the website.

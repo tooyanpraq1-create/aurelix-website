@@ -17,16 +17,14 @@ export async function GET(_request: Request, ctx: { params: Promise<{ key: strin
     .where(eq(media.storageKey, key))
     .limit(1)
   if (!row) return new Response('Not found', { status: 404 })
-  let file: Awaited<ReturnType<typeof readStoredFile>>
-  try {
-    file = await readStoredFile(key)
-  } catch {
-    return new Response('Not found', { status: 404 })
-  }
+  const file = await readStoredFile(key)
+  if (!file) return new Response('Not found', { status: 404 })
   const headers = new Headers({
     'Content-Type': row.mimeType,
     'Content-Length': String(file.size),
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    // s-maxage lets a CDN in front of the site (Vercel's, for example) keep the file too, so it is read from
+    // storage only once per edge location instead of on every request.
+    'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
   })

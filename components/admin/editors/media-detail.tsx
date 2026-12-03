@@ -4,8 +4,11 @@ import { useRouter } from 'next/navigation'
 import { useId, useRef, useState } from 'react'
 import { deleteMediaAction, replaceMediaAction, updateMediaAction } from '@/lib/actions/admin/media'
 import { TrashIcon } from '@/components/icons'
+import { formatLimit } from '@/lib/runtime-env'
 import { ActionMessage, ConfirmButton, useActionRunner, useDirty } from '../editor-kit'
 import { TextInput } from '../fields'
+import { useAdminSite } from '../site-context'
+import { tooLargeMessage } from '../upload-files'
 
 type Meta = { fileName: string; title: string; altEn: string; altTh: string }
 
@@ -50,7 +53,8 @@ export function MediaMetaForm({ id, kind, initial }: { id: number; kind: 'image'
 export function MediaReplace({ id, kind }: { id: number; kind: 'image' | 'document' }) {
   const inputId = useId()
   const ref = useRef<HTMLInputElement>(null)
-  const { pending, result, run } = useActionRunner()
+  const { uploadLimits } = useAdminSite()
+  const { pending, result, setResult, run } = useActionRunner()
   return (
     <div>
       <input
@@ -62,6 +66,12 @@ export function MediaReplace({ id, kind }: { id: number; kind: 'image' | 'docume
         onChange={(e) => {
           const f = e.target.files?.[0]
           if (!f) return
+          const tooLarge = tooLargeMessage(f, kind, uploadLimits)
+          if (tooLarge) {
+            setResult({ ok: false, code: 'INVALID', message: tooLarge })
+            if (ref.current) ref.current.value = ''
+            return
+          }
           const fd = new FormData()
           fd.set('file', f)
           run(() => replaceMediaAction(id, fd), { onSuccess: () => ref.current && (ref.current.value = '') })
@@ -70,7 +80,9 @@ export function MediaReplace({ id, kind }: { id: number; kind: 'image' | 'docume
       <label htmlFor={inputId} className={`adm-btn adm-btn-secondary cursor-pointer ${pending ? 'pointer-events-none opacity-60' : ''}`}>
         {pending ? 'Replacing…' : kind === 'image' ? 'Replace image…' : 'Replace document…'}
       </label>
-      <p className="adm-help mt-1.5">Keeps all places that use this file; they show the new version immediately.</p>
+      <p className="adm-help mt-1.5">
+        Keeps all places that use this file; they show the new version immediately. Up to {formatLimit(kind === 'image' ? uploadLimits.imageBytes : uploadLimits.documentBytes)}.
+      </p>
       <ActionMessage result={result} className="mt-2" />
     </div>
   )

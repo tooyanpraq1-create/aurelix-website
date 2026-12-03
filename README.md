@@ -39,6 +39,10 @@ There are no default accounts and no self-registration. `admin:create` creates t
 users are added in the CMS under *Users*. For production, read [docs/03-installation.md](docs/03-installation.md):
 the site must run behind an HTTPS reverse proxy with `COOKIE_SECURE=true`.
 
+**Free hosting:** the repository deploys to **Vercel** (Hobby) with a **Supabase** database (Free) without code
+changes — set `DATABASE_URL`, `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` and deploy. Step by step:
+[docs/10-deploy-vercel-supabase.md](docs/10-deploy-vercel-supabase.md).
+
 ## Scripts
 
 | Command | What it does |
@@ -46,7 +50,8 @@ the site must run behind an HTTPS reverse proxy with `COOKIE_SECURE=true`.
 | `npm run dev` | Development server with hot reload |
 | `npm run build` / `npm start` | Production build / start the production server |
 | `npm run db:migrate` | Apply database migrations (safe to run on every deploy) |
-| `npm run db:seed` | Load the demonstration content into an **empty** database |
+| `npm run db:seed` | Load the demonstration content into an **empty** database (`-- --if-empty` skips quietly when there is content) |
+| `npm run db:deploy` | Migrate, load the demo content into an empty database and create the first administrator from `INITIAL_ADMIN_*` (run by `vercel-build`) |
 | `npm run db:reset -- --yes` | Delete all content and uploaded files and recreate the tables (development only) |
 | `npm run db:generate` | Create a new migration after changing `lib/db/schema.ts` |
 | `npm run admin:create -- --email … --name … [--role admin\|editor]` | Create a user from the command line |
@@ -69,6 +74,7 @@ the site must run behind an HTTPS reverse proxy with `COOKIE_SECURE=true`.
 | [07 SEO report](docs/07-seo-report.md) | Technical SEO, structured data and the SEO overview in the CMS |
 | [08 Security](docs/08-security.md) | Authentication, permissions and the other protections |
 | [09 Known limitations](docs/09-known-limitations.md) | What is not included or has to be decided before going live |
+| [10 Free hosting on Vercel and Supabase](docs/10-deploy-vercel-supabase.md) | Putting the site online without a server: setup, security, limits of the free plans |
 
 ## Technology
 
@@ -82,6 +88,7 @@ fonts (Archivo, IBM Plex Sans Thai, IBM Plex Mono) · Vitest and Playwright with
 app/[locale]/        public website (en, th): pages, product/news/project detail, previews
 app/admin/           CMS: sign-in and the admin panel
 app/media/           serves uploaded files
+app/api/health/      health check (also the daily keep-alive on Vercel)
 components/site/     website components and page sections
 components/admin/    CMS components and editors
 lib/actions/         Server Actions (all writes; each checks the session and the role)
@@ -90,7 +97,8 @@ lib/db/              schema and database connection
 lib/auth/            sessions, passwords, sign-in throttling, permissions
 lib/seo/             metadata, sitemap and structured data helpers
 drizzle/             SQL migrations
-scripts/             migrate, seed, reset, create-admin, e2e runner
+scripts/             migrate, seed, deploy-prepare, reset, create-admin, e2e runner
+vercel.json          Vercel build command, region (Singapore) and daily cron job
 tests/unit/          unit tests            tests/e2e/   end-to-end, accessibility, responsive, SEO tests
 docs/                documentation
 ```
